@@ -1,0 +1,43 @@
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -3875,27 +3875,21 @@
+       VkSubresourceLayout a_plane_layouts[TU_MAX_PLANE_COUNT];
+       result = vk_android_get_ahb_layout(mem->vk.ahardware_buffer, &eci,
+                                          a_plane_layouts, TU_MAX_PLANE_COUNT);
++      if (result == VK_SUCCESS) {
++         assert(mem->image->vk.android_deferred_create_info);
++
++         /* The explicit layout is passed directly to tu_image_init. Keep
++          * stack objects out of the stored VkImageCreateInfo chain.
++          */
++         result = TU_CALLX(device, tu_image_init)(
++            device, mem->image, mem->image->vk.android_deferred_create_info,
++            eci.drmFormatModifier, a_plane_layouts, TU_IMAGE_ID_ASSIGN);
++      }
++
+       if (result != VK_SUCCESS) {
++         _tu_destroy_memory(device, mem);
+          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
+-         return result;
+-      }
+-
+-      assert(mem->image->vk.android_deferred_create_info);
+-
+-      __vk_append_struct(mem->image->vk.android_deferred_create_info, &eci);
+-
+-      VkExternalMemoryImageCreateInfo external_info = {
+-         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
+-         .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+-      };
+-      __vk_append_struct(mem->image->vk.android_deferred_create_info,
+-                         &external_info);
+-
+-      result = TU_CALLX(device, tu_image_init)(
+-         device, mem->image, mem->image->vk.android_deferred_create_info,
+-         eci.drmFormatModifier, a_plane_layouts, TU_IMAGE_ID_ASSIGN);
+-      if (result != VK_SUCCESS) {
+-         vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
++         tu_memory_emit_report(device, NULL, pAllocateInfo, result);
+          return result;
+       }
+    }
