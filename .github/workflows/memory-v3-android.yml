@@ -1,10 +1,10 @@
-name: Turnip R3 Memory V1 Android
+name: Turnip R3 Memory V3 Android
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - memory-v1-android
+      - memory-v3-android
 
 permissions:
   contents: read
@@ -28,13 +28,15 @@ jobs:
       - name: Build Android Turnip
         env:
           MESA_COMMIT: 01783e9d26b9e0ec8b74ec785b054e0a6c1b118e
-          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v1.py
+          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v1.py:patches/memory_v3_header.py:patches/memory_v3_nir.py
           BUILD_VERSION: ${{ github.run_number }}
         run: |
           chmod +x build_turnip.sh
           ./build_turnip.sh
           test "$(git -C turnip_workdir/mesa rev-parse HEAD)" = "$MESA_COMMIT"
           grep -n "memory_v1_cap" turnip_workdir/mesa/src/freedreno/vulkan/tu_device.cc
+          grep -n "struct tu_serialized_nir" turnip_workdir/mesa/src/freedreno/vulkan/tu_pipeline.h
+          grep -n "tu_serialize_nir" turnip_workdir/mesa/src/freedreno/vulkan/tu_pipeline.cc
 
       - name: Package Android driver
         run: |
@@ -44,43 +46,43 @@ jobs:
           python3 - <<'PY'
           import json, zipfile, os
           src = os.environ["SRC"]
-          dst = "turnip_workdir/Turnip-R3-Memory-V1-Android.zip"
+          dst = "turnip_workdir/Turnip-R3-Memory-V3-Android.zip"
           with zipfile.ZipFile(src) as z:
               with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as out:
                   for item in z.infolist():
                       data = z.read(item.filename)
                       if item.filename == "meta.json":
                           meta = json.loads(data)
-                          meta["name"] = "Mesa Turnip R3 Memory V1 Android"
-                          meta["packageVersion"] = "1"
-                          meta["description"] = "Experimental 4 GiB Vulkan memory budget"
+                          meta["name"] = "Mesa Turnip v27.0.0-20261210-r3 Memory V3"
+                          meta["packageVersion"] = "6"
+                          meta["description"] = "R3 Memory V3 - Vulkan budget and serialized retained NIR"
                           data = json.dumps(meta, indent=2).encode()
                       out.writestr(item.filename, data)
           PY
-          unzip -t turnip_workdir/Turnip-R3-Memory-V1-Android.zip
-          unzip -p turnip_workdir/Turnip-R3-Memory-V1-Android.zip meta.json
+          unzip -t turnip_workdir/Turnip-R3-Memory-V3-Android.zip
+          unzip -p turnip_workdir/Turnip-R3-Memory-V3-Android.zip meta.json
 
       - name: Verify Android driver
         env:
           MESA_COMMIT: 01783e9d26b9e0ec8b74ec785b054e0a6c1b118e
           EXTRA_PATCH: ""
-          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v1.py
+          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v1.py:patches/memory_v3_header.py:patches/memory_v3_nir.py
         run: |
           python3 -c "import json,os; json.dump({k.lower():os.environ[k] for k in ('MESA_COMMIT','EXTRA_PATCH','EXTRA_SCRIPT')},open('build-report.json','w'))"
           python3 .github/scripts/verify_driver_zip.py \
             --kind android \
-            --zip turnip_workdir/Turnip-R3-Memory-V1-Android.zip \
+            --zip turnip_workdir/Turnip-R3-Memory-V3-Android.zip \
             --variant regular \
-            --expect-name "Mesa Turnip R3 Memory V1 Android" \
-            --expect-package-version 1 \
+            --expect-name "Mesa Turnip v27.0.0-20261210-r3 Memory V3" \
+            --expect-package-version 6 \
             --build-report build-report.json \
             --report report-android-regular.json
 
       - name: Upload Android driver
         uses: actions/upload-artifact@v4
         with:
-          name: Turnip-R3-Memory-V1-Android
+          name: Turnip-R3-Memory-V3-Android
           path: |
-            turnip_workdir/Turnip-R3-Memory-V1-Android.zip
+            turnip_workdir/Turnip-R3-Memory-V3-Android.zip
             report-android-regular.json
           if-no-files-found: error
