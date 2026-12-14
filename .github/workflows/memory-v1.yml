@@ -1,0 +1,71 @@
+name: Turnip R3 Memory V1
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - memory-v1
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null || true; } | xargs -r sudo rm -f
+          bash .github/scripts/apt_sources_repair.sh
+          sudo apt-get update
+          sudo apt-get install -y ninja-build unzip flex bison glslang-tools curl ccache pkg-config clang lld llvm python3-pip zip patch binutils
+          pip3 install --break-system-packages meson mako pyyaml packaging
+
+      - name: Build Memory V1 Wayland
+        env:
+          MESA_COMMIT: 01783e9d26b9e0ec8b74ec785b054e0a6c1b118e
+          ZIP_NAME: Turnip-R3-Memory-V1-Wayland.zip
+          META_NAME: Mesa Turnip R3 Memory V1 Wayland
+          PACKAGE_VERSION: "1"
+          META_DESC: Experimental 4 GiB memory budget
+          EXTRA_PATCH: ""
+          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v1.py
+          VARIANT: regular
+          DRY_RUN: "false"
+        run: |
+          ccache -M 2G
+          chmod +x build_turnip_wayland.sh
+          ./build_turnip_wayland.sh
+
+      - name: Verify driver
+        run: |
+          python3 .github/scripts/verify_driver_zip.py \
+            --kind wayland \
+            --zip wayland_workdir/Turnip-R3-Memory-V1-Wayland.zip \
+            --variant regular \
+            --expect-name "Mesa Turnip R3 Memory V1 Wayland" \
+            --expect-package-version 1 \
+            --layer-abi patches/wayland/layer-abi \
+            --build-report wayland_workdir/build-report.json \
+            --report memory-v1-report.json
+
+      - name: Upload driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: Turnip-R3-Memory-V1-Wayland
+          path: wayland_workdir/Turnip-R3-Memory-V1-Wayland.zip
+          if-no-files-found: error
+
+      - name: Upload build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Memory-V1-Build-Report
+          path: |
+            wayland_workdir/build-report.json
+            wayland_workdir/mesa/build-wayland/meson-logs/meson-log.txt
+            memory-v1-report.json
