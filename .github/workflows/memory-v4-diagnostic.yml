@@ -1,0 +1,87 @@
+name: Turnip R3 Memory V4 Diagnostic Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - memory-v4-diagnostic
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -r sudo rm -f
+          bash .github/scripts/apt_sources_repair.sh
+          sudo apt-get update
+          sudo apt-get install -y ninja-build patchelf unzip flex bison git perl python3-pip glslang-tools curl zip patch
+          pip3 install --break-system-packages meson mako
+
+      - name: Build Android Turnip
+        env:
+          MESA_COMMIT: 01783e9d26b9e0ec8b74ec785b054e0a6c1b118e
+          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v4_diagnostic.py
+          BUILD_VERSION: ${{ github.run_number }}
+        run: |
+          chmod +x build_turnip.sh
+          ./build_turnip.sh
+          git -C turnip_workdir/mesa apply --reverse --check ../../patches/memory_v4_diagnostic.patch
+          test "$(git -C turnip_workdir/mesa rev-parse HEAD)" = "$MESA_COMMIT"
+          grep -Fn "memory-audit: BO count=" turnip_workdir/mesa/src/freedreno/vulkan/tu_device.cc
+
+      - name: Package Android driver
+        run: |
+          SRC=$(find turnip_workdir -maxdepth 1 -name 'mesa-turnip-*.zip' | head -1)
+          test -n "$SRC"
+          export SRC
+          python3 - <<'PY'
+          import json, zipfile, os
+          src = os.environ["SRC"]
+          dst = "turnip_workdir/Turnip-R3-Memory-V4-Diagnostic-Android.zip"
+          with zipfile.ZipFile(src) as z:
+              with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as out:
+                  for item in z.infolist():
+                      data = z.read(item.filename)
+                      if item.filename == "meta.json":
+                          meta = json.loads(data)
+                          meta["name"] = "Mesa Turnip v27.0.0-20261210-r3 Memory V4 Diagnostic"
+                          meta["packageVersion"] = "7"
+                          meta["description"] = "Periodic GPU BO memory inventory"
+                          data = json.dumps(meta, indent=2).encode()
+                      out.writestr(item.filename, data)
+          PY
+          unzip -t turnip_workdir/Turnip-R3-Memory-V4-Diagnostic-Android.zip
+          unzip -p turnip_workdir/Turnip-R3-Memory-V4-Diagnostic-Android.zip meta.json
+
+      - name: Verify Android driver
+        env:
+          MESA_COMMIT: 01783e9d26b9e0ec8b74ec785b054e0a6c1b118e
+          EXTRA_PATCH: ""
+          EXTRA_SCRIPT: patches/mr46926_d32s8_narrow.py:patches/memory_v4_diagnostic.py
+        run: |
+          python3 -c "import json,os; json.dump({k.lower():os.environ[k] for k in ('MESA_COMMIT','EXTRA_PATCH','EXTRA_SCRIPT')},open('build-report.json','w'))"
+          python3 .github/scripts/verify_driver_zip.py \
+            --kind android \
+            --zip turnip_workdir/Turnip-R3-Memory-V4-Diagnostic-Android.zip \
+            --variant regular \
+            --expect-name "Mesa Turnip v27.0.0-20261210-r3 Memory V4 Diagnostic" \
+            --expect-package-version 7 \
+            --build-report build-report.json \
+            --report report-android-regular.json
+
+      - name: Upload Android driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: Turnip-R3-Memory-V4-Diagnostic-Android
+          path: |
+            turnip_workdir/Turnip-R3-Memory-V4-Diagnostic-Android.zip
+            report-android-regular.json
+          if-no-files-found: error
